@@ -10,7 +10,8 @@ const API = axios.create({
 export const userAPI = {
   create: (data) => API.post('/users', data),
   getById: (id) => API.get(`/users/${id}`),
-  getByEmail: (email) => API.get(`/users/email/${email}`),
+  getByEmail: (email) => API.get(`/users/email/${encodeURIComponent(email)}`),
+  setDefaultWallet: (userId, walletId) => API.patch(`/users/${userId}/default-wallet/${walletId}`),
 }
 
 export const walletAPI = {

@@ -1,218 +1,208 @@
-import Sidebar from '../components/Sidebar'
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { walletAPI } from '../services/api'
+import { useCallback, useEffect, useState } from 'react'
+import { Plus, Star, Trash2, Wallet } from 'lucide-react'
+import { userAPI, walletAPI } from '../services/api'
+import { getUser, setUser } from '../lib/session'
+import { formatRp, getErrorMessage } from '../lib/format'
+import { walletIcon } from '../lib/icons'
+import { seriesAt } from '../lib/theme'
+import { Alert, Badge, Button, Card, EmptyState, Field, IconTile, Input, Loading, Modal, PageHeader, ProgressBar, Select, Stat } from '../components/ui'
+
+const emptyForm = (makeDefault) => ({ namaWallet: '', saldo: '', currency: 'IDR', makeDefault })
 
 export default function Wallets() {
-  const navigate = useNavigate()
-  const user = JSON.parse(localStorage.getItem('scf_user'))
-
+  const { userId } = getUser()
   const [wallets, setWallets] = useState([])
+  const [defaultId, setDefaultId] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState(null) // { tone, text }
+  const [busyId, setBusyId] = useState(null)
   const [showForm, setShowForm] = useState(false)
+  const [form, setForm] = useState(emptyForm(false))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [form, setForm] = useState({
-    namaWallet: '',
-    saldo: '',
-    currency: 'IDR',
-  })
 
-  const fetchWallets = async () => {
+  const fetchAll = useCallback(async () => {
     try {
-      const res = await walletAPI.getByUser(user.userId)
-      setWallets(res.data)
+      const [w, u] = await Promise.all([walletAPI.getByUser(userId), userAPI.getById(userId)])
+      setWallets(w.data)
+      setUser(u.data)
+      setDefaultId(u.data.defaultWallet?.walletId || null)
     } catch (e) {
-      console.error(e)
+      setNotice({ tone: 'error', text: getErrorMessage(e) })
     } finally {
       setLoading(false)
     }
+  }, [userId])
+
+  // Loads data on mount: fetchAll only sets state after the requests resolve
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { fetchAll() }, [fetchAll])
+
+  const hasActiveDefault = wallets.some((w) => w.walletId === defaultId)
+
+  const openForm = () => {
+    setForm(emptyForm(!hasActiveDefault))
+    setError('')
+    setShowForm(true)
   }
+  const closeForm = useCallback(() => setShowForm(false), [])
 
-  useEffect(() => {
-    if (!user) { navigate('/login'); return }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchWallets()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const handleSave = async () => {
-    if (!form.namaWallet) return
+  const handleSave = async (e) => {
+    e.preventDefault()
+    if (!form.namaWallet.trim()) { setError('Nama dompet wajib diisi'); return }
     setSaving(true)
     setError('')
     try {
-      await walletAPI.create({
-        user: { userId: user.userId },
-        namaWallet: form.namaWallet,
+      const res = await walletAPI.create({
+        user: { userId },
+        namaWallet: form.namaWallet.trim(),
         saldo: parseFloat(form.saldo) || 0,
         currency: form.currency,
         isActive: true,
       })
+      // The wallet exists from here on: close the form even if the next call fails, so it is not created twice
       setShowForm(false)
-      setForm({ namaWallet: '', saldo: '', currency: 'IDR' })
-      fetchWallets()
-    } catch (e) {
-      setError(typeof e.response?.data === 'string' ? e.response.data : (e.response?.data?.message || 'Gagal menyimpan, periksa isian'))
+      let notice = { tone: 'success', text: `Dompet ${res.data.namaWallet} dibuat.` }
+      if (form.makeDefault) {
+        try {
+          await userAPI.setDefaultWallet(userId, res.data.walletId)
+        } catch (err) {
+          notice = { tone: 'warning', text: `Dompet ${res.data.namaWallet} dibuat, tapi gagal dijadikan dompet utama (${getErrorMessage(err)}). Coba lagi dari kartunya.` }
+        }
+      }
+      setNotice(notice)
+      fetchAll()
+    } catch (err) {
+      setError(getErrorMessage(err, 'Gagal menyimpan, periksa isian'))
     } finally {
       setSaving(false)
     }
   }
 
-  const handleDeactivate = async (walletId) => {
-    if (!confirm('Nonaktifkan dompet ini?')) return
+  const makeDefault = async (w) => {
+    setBusyId(w.walletId)
     try {
-      await walletAPI.deactivate(walletId)
-      fetchWallets()
+      await userAPI.setDefaultWallet(userId, w.walletId)
+      setNotice({ tone: 'success', text: `${w.namaWallet} sekarang dompet utama.` })
+      await fetchAll()
     } catch (e) {
-      console.error(e)
+      setNotice({ tone: 'error', text: getErrorMessage(e) })
+    } finally {
+      setBusyId(null)
     }
   }
 
-  const formatRp = (n) => new Intl.NumberFormat('id-ID', {
-    style: 'currency', currency: 'IDR', minimumFractionDigits: 0
-  }).format(n)
+  const deactivate = async (w) => {
+    const extra = w.walletId === defaultId ? '\n\nIni dompet utamamu. Pilih dompet utama baru setelahnya.' : ''
+    if (!window.confirm(`Nonaktifkan dompet "${w.namaWallet}"?${extra}`)) return
+    setBusyId(w.walletId)
+    try {
+      await walletAPI.deactivate(w.walletId)
+      setNotice({ tone: 'info', text: `${w.namaWallet} dinonaktifkan.` })
+      await fetchAll()
+    } catch (e) {
+      setNotice({ tone: 'error', text: getErrorMessage(e) })
+    } finally {
+      setBusyId(null)
+    }
+  }
 
-  const totalSaldo = wallets.reduce((sum, w) => sum + (w.saldo || 0), 0)
+  if (loading) return <Loading />
 
-  const COLORS = ['#1D9E75', '#378ADD', '#7F77DD', '#EF9F27', '#E8589A', '#E24B4A']
-
-  if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <p className="text-gray-400">Memuat...</p>
-    </div>
-  )
+  const total = wallets.reduce((s, w) => s + (Number(w.saldo) || 0), 0)
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <>
+      <PageHeader title="Dompet" subtitle={`${wallets.length} dompet aktif`}
+        action={<Button onClick={openForm}><Plus size={16} aria-hidden="true" />Dompet baru</Button>} />
 
-      <Sidebar />
-
-      {/* Main */}
-      <div className="flex-1 p-6 overflow-auto">
-
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-xl font-semibold text-gray-800">Dompet</h1>
-            <p className="text-sm text-gray-400">{wallets.length} dompet aktif</p>
-          </div>
-          <button onClick={() => setShowForm(true)}
-            className="bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium px-4 py-2 rounded-xl transition">
-            + Tambah Dompet
-          </button>
-        </div>
-
-        {/* Total Saldo */}
-        <div className="bg-emerald-500 rounded-2xl p-5 mb-6 text-white">
-          <p className="text-emerald-100 text-sm mb-1">Total Saldo Semua Dompet</p>
-          <p className="text-3xl font-semibold">{formatRp(totalSaldo)}</p>
-          <p className="text-emerald-100 text-xs mt-2">{wallets.length} dompet aktif</p>
-        </div>
-
-        {/* Grid Dompet */}
-        {wallets.length > 0 ? (
-          <div className="grid grid-cols-2 gap-4">
-            {wallets.map((w, i) => (
-              <div key={w.walletId}
-                className="bg-white rounded-2xl p-5 border border-gray-100 hover:shadow-md transition">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-lg font-semibold"
-                      style={{ background: COLORS[i % COLORS.length] }}>
-                      {w.namaWallet.charAt(0)}
-                    </div>
-                    <div>
-                      <p className="font-medium text-gray-800">{w.namaWallet}</p>
-                      <p className="text-xs text-gray-400">{w.currency}</p>
-                    </div>
-                  </div>
-                  <button onClick={() => handleDeactivate(w.walletId)}
-                    className="text-xs text-gray-300 hover:text-red-400 transition">
-                    ✕
-                  </button>
-                </div>
-                <p className="text-2xl font-semibold text-gray-800">{formatRp(w.saldo || 0)}</p>
-                <div className="mt-3 h-1.5 rounded-full bg-gray-100 overflow-hidden">
-                  <div className="h-full rounded-full transition-all"
-                    style={{
-                      background: COLORS[i % COLORS.length],
-                      width: totalSaldo > 0 ? `${((w.saldo || 0) / totalSaldo) * 100}%` : '0%'
-                    }}>
-                  </div>
-                </div>
-                <p className="text-xs text-gray-400 mt-1">
-                  {totalSaldo > 0 ? `${(((w.saldo || 0) / totalSaldo) * 100).toFixed(1)}% dari total` : '0% dari total'}
-                </p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="bg-white rounded-2xl border border-gray-100 py-16 text-center">
-            <p className="text-4xl mb-3">👛</p>
-            <p className="text-gray-500 font-medium mb-1">Belum ada dompet</p>
-            <p className="text-gray-400 text-sm mb-4">Tambahkan dompet pertamamu untuk mulai mencatat</p>
-            <button onClick={() => setShowForm(true)}
-              className="bg-emerald-500 text-white text-sm px-4 py-2 rounded-xl hover:bg-emerald-600 transition">
-              + Tambah Dompet
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Modal Form */}
-      {showForm && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-semibold text-gray-800">Tambah Dompet</h2>
-              <button onClick={() => setShowForm(false)}
-                className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
-            </div>
-
-            <div className="flex flex-col gap-4">
-
-              {/* Nama Dompet */}
-              <div>
-                <label className="text-sm font-medium text-gray-700 mb-1 block">Nama Dompet</label>
-                <input type="text" placeholder="Bank Jago, GoPay, Tunai, dll"
-                  value={form.namaWallet}
-                  onChange={e => setForm({...form, namaWallet: e.target.value})}
-                  className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400" />
-              </div>
-
-              {/* Saldo Awal */}
-              <div>
-                <label className="text-sm font-medium text-gray-700 mb-1 block">
-                  Saldo Awal <span className="text-gray-400 font-normal">(opsional)</span>
-                </label>
-                <input type="number" placeholder="0"
-                  value={form.saldo}
-                  onChange={e => setForm({...form, saldo: e.target.value})}
-                  className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400" />
-              </div>
-
-              {/* Currency */}
-              <div>
-                <label className="text-sm font-medium text-gray-700 mb-1 block">Mata Uang</label>
-                <select value={form.currency}
-                  onChange={e => setForm({...form, currency: e.target.value})}
-                  className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400">
-                  <option value="IDR">IDR — Rupiah</option>
-                  <option value="USD">USD — Dollar</option>
-                  <option value="SGD">SGD — Dollar Singapura</option>
-                </select>
-              </div>
-
-              {error && <p className="text-red-500 text-sm">{error}</p>}
-
-              <button onClick={handleSave} disabled={saving}
-                className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-medium py-3 rounded-xl text-sm transition disabled:opacity-50">
-                {saving ? 'Menyimpan...' : 'Simpan Dompet'}
-              </button>
-            </div>
-          </div>
+      {(notice || (wallets.length > 0 && !hasActiveDefault)) && (
+        <div className="mb-6 flex flex-col gap-2">
+          {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+          {wallets.length > 0 && !hasActiveDefault && (
+            <Alert tone="warning">Pilih satu dompet utama. Sisa pemasukan setelah alokasi masuk ke sana; tanpa dompet utama, sisanya tidak tercatat di dompet mana pun.</Alert>
+          )}
         </div>
       )}
-    </div>
+
+      <div className="mb-6 max-w-xs"><Stat label="Total saldo" value={formatRp(total)} hint="Semua dompet aktif" /></div>
+
+      {wallets.length > 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {wallets.map((w, i) => {
+            const color = seriesAt(i).hex
+            const isDefault = w.walletId === defaultId
+            const share = total > 0 ? ((Number(w.saldo) || 0) / total) * 100 : 0
+            return (
+              <Card key={w.walletId} className={`flex flex-col ${isDefault ? 'border-accent/50' : ''}`}>
+                <div className="mb-4 flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <IconTile icon={walletIcon(w.namaWallet)} color={color} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">{w.namaWallet}</p>
+                      <p className="text-xs text-ink-soft">{w.currency}</p>
+                    </div>
+                  </div>
+                  {isDefault && <Badge className="bg-accent/10 text-accent-deep ring-accent/20"><Star size={12} aria-hidden="true" />Utama</Badge>}
+                </div>
+                <p className="text-2xl font-semibold tracking-tight tabular-nums text-ink">{formatRp(w.saldo)}</p>
+                <div className="mt-3"><ProgressBar value={share} color={color} label={`Porsi ${w.namaWallet}`} /></div>
+                <p className="mt-1.5 text-xs text-ink-soft">{share.toFixed(1)}% dari total</p>
+                <div className="mt-4 flex gap-2 border-t border-line pt-4">
+                  {!isDefault && (
+                    <Button variant="secondary" size="sm" disabled={busyId === w.walletId} onClick={() => makeDefault(w)}>
+                      <Star size={14} aria-hidden="true" />Jadikan utama
+                    </Button>
+                  )}
+                  <Button variant="danger" size="sm" className="ml-auto" disabled={busyId === w.walletId} onClick={() => deactivate(w)}>
+                    <Trash2 size={14} aria-hidden="true" />Nonaktifkan
+                  </Button>
+                </div>
+              </Card>
+            )
+          })}
+        </div>
+      ) : (
+        <EmptyState icon={Wallet} title="Belum ada dompet" text="Tambahkan rekening bank, e-wallet, atau uang tunai."
+          action={<Button onClick={openForm}><Plus size={16} aria-hidden="true" />Dompet baru</Button>} />
+      )}
+
+      <Modal open={showForm} onClose={closeForm} title="Dompet baru">
+        <form onSubmit={handleSave} className="flex flex-col gap-4" noValidate>
+          <Field label="Nama dompet">
+            {(id) => <Input id={id} type="text" placeholder="Bank Jago, GoPay, Tunai" autoFocus
+              value={form.namaWallet} onChange={(e) => setForm({ ...form, namaWallet: e.target.value })} />}
+          </Field>
+          <Field label="Saldo awal" optional hint={parseFloat(form.saldo) > 0 ? formatRp(form.saldo) : undefined}>
+            {(id) => <Input id={id} type="number" inputMode="numeric" min="0" placeholder="0" className="tabular-nums"
+              value={form.saldo} onChange={(e) => setForm({ ...form, saldo: e.target.value })} />}
+          </Field>
+          <Field label="Mata uang">
+            {(id) => (
+              <Select id={id} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+                <option value="IDR">IDR · Rupiah</option>
+                <option value="USD">USD · Dollar AS</option>
+                <option value="SGD">SGD · Dollar Singapura</option>
+              </Select>
+            )}
+          </Field>
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-accent-deep)]" checked={form.makeDefault}
+              onChange={(e) => setForm({ ...form, makeDefault: e.target.checked })} />
+            <span>
+              <span className="font-medium text-ink">Jadikan dompet utama</span>
+              <span className="block text-ink-soft">Sisa pemasukan setelah alokasi masuk ke dompet ini.</span>
+            </span>
+          </label>
+
+          {error && <Alert>{error}</Alert>}
+
+          <div className="mt-2 flex justify-end gap-2">
+            <Button variant="secondary" onClick={closeForm}>Batal</Button>
+            <Button type="submit" disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan'}</Button>
+          </div>
+        </form>
+      </Modal>
+    </>
   )
 }

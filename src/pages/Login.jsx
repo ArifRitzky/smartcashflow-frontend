@@ -1,117 +1,108 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { FileText, Split, Wallet } from 'lucide-react'
 import { userAPI } from '../services/api'
+import { setUser } from '../lib/session'
+import { getErrorMessage } from '../lib/format'
+import { Alert, Button, Field, Input } from '../components/ui'
+import { Logo, LogoMark } from '../components/Logo'
+
+const FEATURES = [
+  { icon: Split, title: 'Alokasi otomatis', text: 'Setiap pemasukan langsung dibagi ke pos yang kamu tentukan.' },
+  { icon: Wallet, title: 'Banyak dompet', text: 'Rekening bank, e-wallet, dan tunai dalam satu ringkasan.' },
+  { icon: FileText, title: 'Laporan bulanan', text: 'Rekap transaksi dan saldo, siap diunduh sebagai PDF.' },
+]
 
 export default function Login() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
-  const [form, setForm] = useState({ email: '', nama: '', googleId: '' })
+  const [form, setForm] = useState({ email: '', nama: '' })
   const [error, setError] = useState('')
 
-  const handleLogin = async () => {
-    if (!form.email || !form.nama) {
-      setError('Email dan nama wajib diisi')
+  const handleLogin = async (e) => {
+    e.preventDefault()
+    if (!form.email.trim() || !form.nama.trim()) {
+      setError('Nama dan email wajib diisi')
       return
     }
     setLoading(true)
     setError('')
     try {
-      // Coba cari user by email dulu
       let user
       try {
-        const res = await userAPI.getByEmail(form.email)
+        const res = await userAPI.getByEmail(form.email.trim())
         user = res.data
       } catch (lookupErr) {
-        // Hanya buat user baru kalau memang tidak ditemukan (404), bukan saat server error/mati
+        // Only create a new user when the email is really unknown (404), not when the server is down
         if (lookupErr.response?.status !== 404) throw lookupErr
         const res = await userAPI.create({
-          email: form.email,
-          nama: form.nama,
-          googleId: form.googleId || `google_${Date.now()}`,
-          phoneNumber: ''
+          email: form.email.trim(),
+          nama: form.nama.trim(),
+          googleId: `google_${Date.now()}`,
+          phoneNumber: '',
         })
         user = res.data
       }
-      localStorage.setItem('scf_user', JSON.stringify(user))
-      navigate('/dashboard')
-    } catch {
-      setError('Tidak dapat terhubung ke server. Pastikan backend berjalan.')
+      setUser(user)
+      navigate('/dashboard', { replace: true })
+    } catch (err) {
+      setError(getErrorMessage(err))
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
-
-      {/* Panel kiri */}
-      <div className="hidden lg:flex flex-1 bg-emerald-500 flex-col items-center justify-center p-12 text-white">
-        <div className="w-16 h-16 rounded-2xl bg-white/20 flex items-center justify-center mb-6">
-          <span className="text-4xl">💰</span>
+    <div className="flex min-h-screen">
+      <section className="hidden flex-1 flex-col justify-between border-r border-line bg-white p-12 lg:flex">
+        <Logo />
+        <div className="max-w-md">
+          <LogoMark size={56} className="mb-8 shadow-lg" />
+          <h1 className="text-4xl font-semibold leading-tight tracking-tight text-ink">Kelola arus kas dengan tenang.</h1>
+          <p className="mt-4 text-ink-soft">Catat pemasukan dan pengeluaran, lalu biarkan aturan alokasimu membagi dana secara otomatis.</p>
+          <ul className="mt-10 flex flex-col gap-6">
+            {FEATURES.map(({ icon: Icon, title, text }) => (
+              <li key={title} className="flex gap-4">
+                <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-deep">
+                  <Icon size={18} strokeWidth={1.75} />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-ink">{title}</p>
+                  <p className="text-sm text-ink-soft">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
-        <h1 className="text-3xl font-semibold mb-3">SmartCashFlow AI</h1>
-        <p className="text-emerald-100 text-center max-w-xs leading-relaxed">
-          Kelola arus kasmu dengan cerdas — otomatis, presisi, dan terstruktur.
-        </p>
-        <div className="mt-10 flex flex-col gap-4 w-full max-w-xs">
-          <div className="flex items-center gap-3 bg-white/10 rounded-xl p-3">
-            <span className="text-xl">📊</span>
-            <span className="text-sm">Alokasi dana otomatis berjenjang</span>
-          </div>
-          <div className="flex items-center gap-3 bg-white/10 rounded-xl p-3">
-            <span className="text-xl">👛</span>
-            <span className="text-sm">Banyak dompet, satu ringkasan</span>
-          </div>
+        <p className="text-xs text-ink-soft">© SmartCashFlow</p>
+      </section>
+
+      <section className="flex flex-1 items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-sm animate-in">
+          <div className="mb-10 lg:hidden"><Logo /></div>
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">Masuk</h2>
+          <p className="mt-1 text-sm text-ink-soft">Masukkan nama dan email. Akun baru dibuat otomatis jika email belum terdaftar.</p>
+
+          <form onSubmit={handleLogin} className="mt-8 flex flex-col gap-4" noValidate>
+            <Field label="Nama">
+              {(id) => <Input id={id} type="text" autoComplete="name" placeholder="Nama lengkap"
+                value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} />}
+            </Field>
+            <Field label="Email">
+              {(id) => <Input id={id} type="email" autoComplete="email" placeholder="nama@email.com"
+                value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />}
+            </Field>
+
+            {error && <Alert>{error}</Alert>}
+
+            <Button type="submit" size="lg" disabled={loading} className="mt-2 w-full">
+              {loading ? 'Memproses...' : 'Masuk'}
+            </Button>
+          </form>
+
+          <p className="mt-6 text-xs text-ink-soft">Versi demo: belum ada password. Jangan masukkan data keuangan sungguhan.</p>
         </div>
-      </div>
-
-      {/* Panel kanan */}
-      <div className="flex-1 flex items-center justify-center p-8">
-        <div className="w-full max-w-sm">
-          <div className="lg:hidden w-12 h-12 rounded-xl bg-emerald-500 flex items-center justify-center mb-6">
-            <span className="text-2xl">💰</span>
-          </div>
-          <h2 className="text-2xl font-semibold text-gray-800 mb-2">Masuk ke akun</h2>
-          <p className="text-gray-500 text-sm mb-8">Masukkan detail akun kamu untuk mulai</p>
-
-          <div className="flex flex-col gap-4">
-            <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Nama lengkap</label>
-              <input
-                type="text"
-                placeholder="Masukkan Nama"
-                value={form.nama}
-                onChange={e => setForm({...form, nama: e.target.value})}
-                className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Email</label>
-              <input
-                type="email"
-                placeholder="Masukkan Email"
-                value={form.email}
-                onChange={e => setForm({...form, email: e.target.value})}
-                className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              />
-            </div>
-
-            {error && <p className="text-red-500 text-sm">{error}</p>}
-
-            <button
-              onClick={handleLogin}
-              disabled={loading}
-              className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-medium py-3 rounded-xl text-sm transition disabled:opacity-50"
-            >
-              {loading ? 'Memproses...' : 'Masuk →'}
-            </button>
-          </div>
-
-          <p className="text-xs text-gray-400 text-center mt-6">
-            Versi demo: belum ada password, jangan masukkan data keuangan sungguhan
-          </p> 
-        </div>
-      </div>
+      </section>
     </div>
   )
 }
