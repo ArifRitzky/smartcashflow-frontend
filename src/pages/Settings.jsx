@@ -1,272 +1,125 @@
-import { useState } from 'react'
-import Sidebar from '../components/Sidebar'
+import { useEffect, useState } from 'react'
+import { Check, ImageUp, RotateCcw } from 'lucide-react'
+import { Sidebar } from '../components/Layout'
+import { Alert, Button, Card, CardTitle, PageHeader } from '../components/ui'
+import { cx } from '../lib/cx'
+import { ACCENTS, applyAccent, loadPrefs, savePrefs, sidebarStyle, SIDEBAR_STYLES } from '../lib/theme'
 
-const ACCENT_COLORS = [
-  { name: 'Hijau', value: '#1D9E75' },
-  { name: 'Biru', value: '#378ADD' },
-  { name: 'Ungu', value: '#7F77DD' },
-  { name: 'Merah', value: '#E24B4A' },
-  { name: 'Oranye', value: '#EF9F27' },
-  { name: 'Pink', value: '#E8589A' },
-]
-
-const GRADIENTS = [
-  { name: 'Hijau ke Biru', value: 'linear-gradient(135deg, #1D9E75, #378ADD)' },
-  { name: 'Ungu ke Pink', value: 'linear-gradient(135deg, #7F77DD, #E8589A)' },
-  { name: 'Oranye ke Merah', value: 'linear-gradient(135deg, #EF9F27, #E24B4A)' },
-  { name: 'Gelap', value: 'linear-gradient(135deg, #1a1a2e, #16213e)' },
-]
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024 // the photo is kept in localStorage, which holds ~5 MB
+const DEFAULTS = { accent: 'green', sidebar: 'LIGHT', sidebarImage: '' }
 
 export default function Settings() {
-  const savedPrefs = JSON.parse(localStorage.getItem('scf_prefs')) || {}
-
-  const [themeColor, setThemeColor] = useState(savedPrefs.themeColor || '#1D9E75')
-  const [bgType, setBgType] = useState(savedPrefs.bgType || 'DEFAULT')
-  const [bgValue, setBgValue] = useState(savedPrefs.bgValue || '')
-  const [darkMode, setDarkMode] = useState(savedPrefs.darkMode || false)
-  const [customBgPreview, setCustomBgPreview] = useState(savedPrefs.bgValue || '')
+  const [prefs, setPrefs] = useState(loadPrefs)
   const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0]
+  // Leaving without saving drops the live accent preview
+  useEffect(() => () => applyAccent(loadPrefs().accent), [])
+
+  const update = (patch) => {
+    setPrefs((p) => ({ ...p, ...patch }))
+    setSaved(false)
+    if (patch.accent) applyAccent(patch.accent)
+  }
+
+  const handleImage = (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
+    if (!file.type.startsWith('image/')) { setError('File harus berupa gambar'); return }
+    if (file.size > MAX_IMAGE_BYTES) { setError('Ukuran foto maksimal 1,5 MB'); return }
     const reader = new FileReader()
-    reader.onload = (ev) => {
-      setCustomBgPreview(ev.target.result)
-      setBgValue(ev.target.result)
-      setBgType('CUSTOM_IMAGE')
-    }
+    reader.onload = (ev) => { setError(''); update({ sidebar: 'PHOTO', sidebarImage: ev.target.result }) }
     reader.readAsDataURL(file)
   }
 
   const handleSave = () => {
-    const prefs = { themeColor, bgType, bgValue, darkMode }
-    localStorage.setItem('scf_prefs', JSON.stringify(prefs))
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+    try {
+      savePrefs(prefs)
+      setSaved(true)
+      setError('')
+    } catch {
+      setError('Gagal menyimpan: penyimpanan browser penuh. Coba foto yang lebih kecil.')
+    }
   }
 
-  const getSidebarStyle = () => {
-    if (bgType === 'COLOR') return { background: bgValue }
-    if (bgType === 'GRADIENT') return { background: bgValue }
-    if (bgType === 'CUSTOM_IMAGE') return {
-      backgroundImage: `url(${bgValue})`,
-      backgroundSize: 'cover',
-      backgroundPosition: 'center'
-    }
-    return {}
+  const reset = () => {
+    setPrefs(DEFAULTS)
+    applyAccent(DEFAULTS.accent)
+    setSaved(false)
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
-      <Sidebar />
+    <>
+      <PageHeader title="Pengaturan" subtitle="Tampilan aplikasi. Disimpan di browser ini." />
 
-      <div className="flex-1 p-6 overflow-auto">
-        <div className="mb-6">
-          <h1 className="text-xl font-semibold text-gray-800">Pengaturan</h1>
-          <p className="text-sm text-gray-400">Kustomisasi tampilan dashboardmu</p>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-4">
+          <Card>
+            <CardTitle>Warna aksen</CardTitle>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Warna aksen">
+              {Object.entries(ACCENTS).map(([key, a]) => {
+                const active = prefs.accent === key
+                return (
+                  <button key={key} type="button" role="radio" aria-checked={active} onClick={() => update({ accent: key })}
+                    className={cx('flex h-9 items-center gap-2 rounded-lg border px-3 text-sm transition',
+                      active ? 'border-ink text-ink' : 'border-line text-ink-soft hover:border-ink/30')}>
+                    <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full text-white" style={{ background: a.hex }}>
+                      {active && <Check size={11} strokeWidth={3} />}
+                    </span>
+                    {a.name}
+                  </button>
+                )
+              })}
+            </div>
+          </Card>
+
+          <Card>
+            <CardTitle>Sidebar</CardTitle>
+            <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Gaya sidebar">
+              {Object.entries(SIDEBAR_STYLES).filter(([k]) => k !== 'PHOTO' || prefs.sidebarImage).map(([key, s]) => {
+                const active = prefs.sidebar === key
+                return (
+                  <button key={key} type="button" role="radio" aria-checked={active} onClick={() => update({ sidebar: key })}
+                    className="flex flex-col gap-1.5 text-left text-xs text-ink-soft">
+                    <span aria-hidden="true" className={cx('h-14 w-full rounded-lg border transition', active ? 'border-ink ring-1 ring-ink' : 'border-line')}
+                      style={sidebarStyle({ ...prefs, sidebar: key }) || { background: '#fff' }} />
+                    <span className={active ? 'font-medium text-ink' : undefined}>{s.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <label className="mt-4 flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line text-sm text-ink-soft transition hover:border-ink/30 hover:text-ink">
+              <ImageUp size={16} aria-hidden="true" />{prefs.sidebarImage ? 'Ganti foto' : 'Gunakan foto'}
+              <input type="file" accept="image/*" className="sr-only" onChange={handleImage} />
+            </label>
+            <p className="mt-2 text-xs text-ink-soft">Maksimal 1,5 MB. Foto hanya disimpan di browser ini.</p>
+          </Card>
+
+          {error && <Alert>{error}</Alert>}
+          {saved && <Alert tone="success">Pengaturan disimpan.</Alert>}
+
+          <div className="flex gap-2">
+            <Button onClick={handleSave}>Simpan</Button>
+            <Button variant="ghost" onClick={reset}><RotateCcw size={15} aria-hidden="true" />Kembalikan default</Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-6">
-
-          {/* Panel Kiri: Pengaturan */}
-          <div className="flex flex-col gap-4">
-
-            {/* Warna Aksen */}
-            <div className="bg-white rounded-2xl p-5 border border-gray-100">
-              <p className="text-sm font-medium text-gray-700 mb-3">Warna Aksen</p>
-              <div className="flex gap-3 flex-wrap">
-                {ACCENT_COLORS.map(c => (
-                  <button key={c.value} onClick={() => setThemeColor(c.value)}
-                    title={c.name}
-                    className="w-8 h-8 rounded-full transition-all"
-                    style={{
-                      background: c.value,
-                      border: themeColor === c.value ? `3px solid #1a1a1a` : '3px solid transparent',
-                      transform: themeColor === c.value ? 'scale(1.15)' : 'scale(1)'
-                    }} />
-                ))}
+        <div>
+          <p className="mb-3 text-xs font-medium uppercase tracking-wide text-ink-soft">Pratinjau</p>
+          <div className="flex gap-4 rounded-xl border border-line bg-canvas p-4">
+            <Sidebar prefs={prefs} preview />
+            <div className="hidden flex-1 flex-col gap-3 sm:flex">
+              <div className="rounded-lg border border-line bg-white p-4">
+                <p className="text-xs text-ink-soft">Total saldo</p>
+                <p className="text-lg font-semibold tabular-nums text-ink">Rp 2.500.000</p>
               </div>
+              <div className="flex h-10 items-center justify-center rounded-lg bg-accent-deep text-sm font-medium text-white">Tombol utama</div>
+              <div className="flex h-10 items-center justify-center rounded-lg border border-line bg-white text-sm font-medium text-accent-deep">Tautan</div>
             </div>
-
-            {/* Background Sidebar */}
-            <div className="bg-white rounded-2xl p-5 border border-gray-100">
-              <p className="text-sm font-medium text-gray-700 mb-3">Background Sidebar</p>
-
-              {/* Pilihan Tipe */}
-              <div className="flex gap-2 mb-4 flex-wrap">
-                {[
-                  { value: 'DEFAULT', label: 'Default' },
-                  { value: 'COLOR', label: 'Warna' },
-                  { value: 'GRADIENT', label: 'Gradient' },
-                  { value: 'CUSTOM_IMAGE', label: '🖼 Foto' },
-                ].map(t => (
-                  <button key={t.value} onClick={() => setBgType(t.value)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium transition
-                      ${bgType === t.value
-                        ? 'text-white'
-                        : 'bg-gray-100 text-gray-500'}`}
-                    style={bgType === t.value ? { background: themeColor } : {}}>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Pilihan Warna Solid */}
-              {bgType === 'COLOR' && (
-                <div className="flex gap-2 flex-wrap">
-                  {['#1a1a2e', '#0f3460', '#533483', '#2C3E50', '#1D9E75', '#E8589A'].map(c => (
-                    <button key={c} onClick={() => setBgValue(c)}
-                      className="w-8 h-8 rounded-full border-2 transition"
-                      style={{
-                        background: c,
-                        borderColor: bgValue === c ? '#1a1a1a' : 'transparent'
-                      }} />
-                  ))}
-                  <input type="color" value={bgValue || '#1a1a2e'}
-                    onChange={e => setBgValue(e.target.value)}
-                    className="w-8 h-8 rounded-full cursor-pointer border-0"
-                    title="Pilih warna custom" />
-                </div>
-              )}
-
-              {/* Pilihan Gradient */}
-              {bgType === 'GRADIENT' && (
-                <div className="flex gap-2 flex-wrap">
-                  {GRADIENTS.map(g => (
-                    <button key={g.value} onClick={() => setBgValue(g.value)}
-                      title={g.name}
-                      className="w-10 h-10 rounded-xl border-2 transition"
-                      style={{
-                        background: g.value,
-                        borderColor: bgValue === g.value ? '#1a1a1a' : 'transparent'
-                      }} />
-                  ))}
-                </div>
-              )}
-
-              {/* Upload Foto */}
-              {bgType === 'CUSTOM_IMAGE' && (
-                <div>
-                  <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer hover:border-emerald-400 transition">
-                    <span className="text-2xl mb-1">🖼</span>
-                    <span className="text-xs text-gray-400">Klik untuk upload foto</span>
-                    <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
-                  </label>
-                  {customBgPreview && (
-                    <div className="mt-2 w-full h-16 rounded-xl overflow-hidden">
-                      <img src={customBgPreview} alt="preview"
-                        className="w-full h-full object-cover" />
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Tampilan Lainnya */}
-            <div className="bg-white rounded-2xl p-5 border border-gray-100">
-              <p className="text-sm font-medium text-gray-700 mb-3">Tampilan</p>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-700">Mode Gelap</p>
-                  <p className="text-xs text-gray-400">Segera hadir</p>
-                </div>
-                <div className={`w-10 h-6 rounded-full transition-colors ${darkMode ? 'bg-emerald-500' : 'bg-gray-200'}`}
-                  onClick={() => setDarkMode(!darkMode)}
-                  style={darkMode ? { background: themeColor } : {}}
-                  role="button">
-                  <div className={`w-4 h-4 bg-white rounded-full mt-1 transition-transform shadow
-                    ${darkMode ? 'translate-x-5' : 'translate-x-1'}`} />
-                </div>
-              </div>
-            </div>
-
-            {/* Tombol Simpan */}
-            <button onClick={handleSave}
-              className="w-full py-3 rounded-xl text-white text-sm font-medium transition"
-              style={{ background: themeColor }}>
-              {saved ? '✅ Tersimpan!' : 'Simpan Perubahan'}
-            </button>
           </div>
-
-          {/* Panel Kanan: Preview */}
-          <div>
-            <p className="text-sm font-medium text-gray-700 mb-3">Preview</p>
-            <div className="border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
-
-              {/* Mini Dashboard */}
-              <div className="flex h-80">
-
-                {/* Mini Sidebar */}
-                <div className="w-32 flex flex-col p-3 gap-1"
-                  style={bgType === 'DEFAULT'
-                    ? { background: 'white', borderRight: '1px solid #f3f4f6' }
-                    : { ...getSidebarStyle(), borderRight: '1px solid rgba(255,255,255,0.1)' }}>
-
-                  <div className="flex items-center gap-2 pb-2 mb-1"
-                    style={{ borderBottom: '1px solid rgba(128,128,128,0.2)' }}>
-                    <div className="w-5 h-5 rounded-md flex items-center justify-center text-white text-xs"
-                      style={{ background: themeColor }}>💰</div>
-                    <span className="text-xs font-semibold"
-                      style={{ color: bgType === 'DEFAULT' ? '#1f2937' : 'white' }}>
-                      SCF AI
-                    </span>
-                  </div>
-
-                  {[
-                    { icon: '📊', label: 'Dashboard', active: true },
-                    { icon: '💸', label: 'Transaksi', active: false },
-                    { icon: '👛', label: 'Dompet', active: false },
-                    { icon: '📋', label: 'Alokasi', active: false },
-                  ].map(item => (
-                    <div key={item.label}
-                      className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs"
-                      style={{
-                        background: item.active
-                          ? bgType === 'DEFAULT' ? '#f0fdf4' : 'rgba(255,255,255,0.2)'
-                          : 'transparent',
-                        color: item.active
-                          ? bgType === 'DEFAULT' ? themeColor : 'white'
-                          : bgType === 'DEFAULT' ? '#6b7280' : 'rgba(255,255,255,0.7)',
-                        fontWeight: item.active ? '500' : '400'
-                      }}>
-                      {item.icon} {item.label}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Mini Content */}
-                <div className="flex-1 p-3 bg-gray-50">
-                  <p className="text-xs font-medium text-gray-700 mb-2">Dashboard</p>
-                  <div className="grid grid-cols-2 gap-2 mb-2">
-                    {['Total Saldo', 'Pemasukan'].map(label => (
-                      <div key={label} className="bg-white rounded-lg p-2">
-                        <p className="text-xs text-gray-400">{label}</p>
-                        <p className="text-sm font-semibold"
-                          style={{ color: label === 'Pemasukan' ? themeColor : '#1f2937' }}>
-                          Rp 800rb
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="bg-white rounded-lg p-2">
-                    <p className="text-xs text-gray-400 mb-1">Alokasi</p>
-                    <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full w-3/5"
-                        style={{ background: themeColor }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-xs text-gray-400 text-center mt-2">
-              Preview langsung berubah saat kamu memilih opsi
-            </p>
-          </div>
-
         </div>
       </div>
-    </div>
+    </>
   )
 }

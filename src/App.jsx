@@ -5,20 +5,34 @@ import Transactions from './pages/Transactions'
 import Wallets from './pages/Wallets'
 import Allocations from './pages/Allocations'
 import Settings from './pages/Settings'
+import Layout from './components/Layout'
+import { getUser } from './lib/session'
+
+// These read the session when they render (on every navigation), not once when App
+// first renders, so logging in or out takes effect without reloading the page.
+function RequireUser({ children }) {
+  return getUser() ? <Layout>{children}</Layout> : <Navigate to="/login" replace />
+}
+
+function GuestOnly({ children }) {
+  return getUser() ? <Navigate to="/dashboard" replace /> : children
+}
+
+function Fallback() {
+  return <Navigate to={getUser() ? '/dashboard' : '/login'} replace />
+}
 
 function App() {
-  const user = JSON.parse(localStorage.getItem('scf_user'))
-
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
-        <Route path="/transactions" element={user ? <Transactions /> : <Navigate to="/login" />} />
-        <Route path="/wallets" element={user ? <Wallets /> : <Navigate to="/login" />} />
-        <Route path="/allocations" element={user ? <Allocations /> : <Navigate to="/login" />} />
-        <Route path="/settings" element={user ? <Settings /> : <Navigate to="/login" />} />
-        <Route path="*" element={<Navigate to={user ? "/dashboard" : "/login"} />} />
+        <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+        <Route path="/dashboard" element={<RequireUser><Dashboard /></RequireUser>} />
+        <Route path="/transactions" element={<RequireUser><Transactions /></RequireUser>} />
+        <Route path="/wallets" element={<RequireUser><Wallets /></RequireUser>} />
+        <Route path="/allocations" element={<RequireUser><Allocations /></RequireUser>} />
+        <Route path="/settings" element={<RequireUser><Settings /></RequireUser>} />
+        <Route path="*" element={<Fallback />} />
       </Routes>
     </BrowserRouter>
   )

@@ -1,1 +1,40 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-feature: "cv11", "ss01", "tnum";
+
+  /* Surfaces and text */
+  --color-canvas: #f6f7f9;
+  --color-line: #e6e8ec;
+  --color-ink: #0f172a;
+  --color-ink-soft: #5b6474;
+
+  /* Meaning colours: base for marks/tints, -deep for text (AA on white) */
+  --color-income: #14b08a;
+  --color-income-deep: #0b7a5f;
+  --color-expense: #e8604f;
+  --color-expense-deep: #b73a2c;
+  --color-warn: #e0a100;
+  --color-warn-deep: #7a5300;
+
+  /* User-selectable accent (Settings); overridden at runtime on :root */
+  --color-accent: #1d9e75;
+  --color-accent-deep: #0f7a5a;
+
+  --animate-in: fade-in 0.18s ease-out;
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@layer base {
+  html { background: var(--color-canvas); color: var(--color-ink); }
+  body { font-family: var(--font-sans); font-feature-settings: var(--font-feature); -webkit-font-smoothing: antialiased; }
+  ::selection { background: color-mix(in oklab, var(--color-accent) 25%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
