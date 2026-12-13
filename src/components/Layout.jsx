@@ -4,6 +4,7 @@ import { ArrowLeftRight, LayoutDashboard, LogOut, Settings, Split, Wallet } from
 import { clearUser, getUser } from '../lib/session'
 import { loadPrefs, sidebarStyle } from '../lib/theme'
 import { cx } from '../lib/cx'
+import { Logo } from './Logo'
 
 const MENU = [
   { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
@@ -21,15 +22,6 @@ function usePrefs() {
     return () => window.removeEventListener('scf-prefs', refresh)
   }, [])
   return prefs
-}
-
-export function Logo({ dark }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-deep text-sm font-bold text-white">S</span>
-      <span className={cx('text-sm font-semibold tracking-tight', dark ? 'text-white' : 'text-ink')}>SmartCashFlow</span>
-    </div>
-  )
 }
 
 /** Desktop sidebar. With `preview` it renders as a static, non-interactive sample (Settings). */

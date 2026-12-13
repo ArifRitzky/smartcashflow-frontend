@@ -5,7 +5,7 @@ import { userAPI } from '../services/api'
 import { setUser } from '../lib/session'
 import { getErrorMessage } from '../lib/format'
 import { Alert, Button, Field, Input } from '../components/ui'
-import { Logo } from '../components/Layout'
+import { Logo, LogoMark } from '../components/Logo'
 
 const FEATURES = [
   { icon: Split, title: 'Alokasi otomatis', text: 'Setiap pemasukan langsung dibagi ke pos yang kamu tentukan.' },
@@ -57,6 +57,7 @@ export default function Login() {
       <section className="hidden flex-1 flex-col justify-between border-r border-line bg-white p-12 lg:flex">
         <Logo />
         <div className="max-w-md">
+          <LogoMark size={56} className="mb-8 shadow-lg" />
           <h1 className="text-4xl font-semibold leading-tight tracking-tight text-ink">Kelola arus kas dengan tenang.</h1>
           <p className="mt-4 text-ink-soft">Catat pemasukan dan pengeluaran, lalu biarkan aturan alokasimu membagi dana secara otomatis.</p>
           <ul className="mt-10 flex flex-col gap-6">
